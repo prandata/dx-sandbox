@@ -70,29 +70,33 @@ def api_message(resp):
         return ""
 
 
-def fetch_pulls(owner, token):
-    """Yield every PR, following the Link header's 'next' page."""
-    url = f"{API}/repos/{owner}/{REPO}/pulls"
-    params = {"state": "all", "per_page": 100}
+def api_get(url, token, params=None):
+    """One GET to the GitHub API. Returns (parsed JSON, next-page URL or None)."""
     headers = {
         "Accept": "application/vnd.github+json",
         "Authorization": f"Bearer {token}",
         "X-GitHub-Api-Version": "2022-11-28",
     }
+    try:
+        resp = requests.get(url, headers=headers, params=params, timeout=TIMEOUT)
+        check_response(resp)
+        return resp.json(), resp.links.get("next", {}).get("url")
+    except requests.Timeout:
+        sys.exit(f"Request timed out after {TIMEOUT}s: {url}")
+    except requests.RequestException as err:  # connection errors, 5xx, other HTTP errors
+        sys.exit(f"GitHub request failed: {err}")
+    except ValueError:
+        sys.exit(f"GitHub returned a response that is not JSON: {url}")
+
+
+def fetch_pulls(owner, token):
+    """Yield every PR, following the Link header's 'next' page."""
+    url = f"{API}/repos/{owner}/{REPO}/pulls"
+    params = {"state": "all", "per_page": 100}
     while url:
-        try:
-            resp = requests.get(url, headers=headers, params=params, timeout=TIMEOUT)
-            check_response(resp)
-            page = resp.json()
-        except requests.Timeout:
-            sys.exit(f"Request timed out after {TIMEOUT}s: {url}")
-        except requests.RequestException as err:  # connection errors, 5xx, other HTTP errors
-            sys.exit(f"GitHub request failed: {err}")
-        except ValueError:
-            sys.exit(f"GitHub returned a response that is not JSON: {url}")
-        yield from page
-        url = resp.links.get("next", {}).get("url")
+        page, url = api_get(url, token, params)
         params = None  # the 'next' URL already carries the query string
+        yield from page
 
 
 def parse_time(value):
