@@ -1,1 +1,1 @@
-# dx-sandbox
+# dx-sandboxRun: python3 hello.py
