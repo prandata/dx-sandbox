@@ -77,16 +77,23 @@ def parse_time(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00")) if value else None
 
 
+def safe_cell(value):
+    """Stop spreadsheet apps running user-supplied text (e.g. a PR title) as a formula."""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
 def to_row(pr):
     created, merged = parse_time(pr["created_at"]), parse_time(pr["merged_at"])
     hours = round((merged - created).total_seconds() / 3600, 2) if merged else ""
     return {
         "number": pr["number"],
-        "title": pr["title"],
-        "author": (pr.get("user") or {}).get("login", ""),
+        "title": safe_cell(pr["title"]),
+        "author": safe_cell((pr.get("user") or {}).get("login", "")),
         "state": pr["state"],
-        "head_branch": pr["head"]["ref"],
-        "base_branch": pr["base"]["ref"],
+        "head_branch": safe_cell(pr["head"]["ref"]),
+        "base_branch": safe_cell(pr["base"]["ref"]),
         "created_at": pr["created_at"],
         "merged_at": pr["merged_at"] or "",
         "hours_to_merge": hours,
