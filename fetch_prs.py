@@ -25,9 +25,16 @@ def get_owner():
     """Owner from the OWNER env var, else the logged-in gh user."""
     if os.environ.get("OWNER"):
         return os.environ["OWNER"]
-    result = subprocess.run(["gh", "api", "user", "--jq", ".login"],
-                            capture_output=True, text=True, check=True)
-    return result.stdout.strip()
+    try:
+        result = subprocess.run(["gh", "api", "user", "--jq", ".login"],
+                                capture_output=True, text=True, timeout=TIMEOUT)
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        sys.exit("Could not run `gh api user`. Install gh and log in, or set OWNER=<login>.")
+    owner = result.stdout.strip()
+    if result.returncode != 0 or not owner:
+        sys.exit(f"`gh api user` failed: {result.stderr.strip() or 'no login returned'}. "
+                 "Run `gh auth login`, or set OWNER=<login>.")
+    return owner
 
 
 def get_token():
@@ -49,8 +56,18 @@ def check_response(resp):
             wait = f"retry after {retry_after}s" if retry_after else \
                    f"limit resets at epoch {resp.headers.get('X-RateLimit-Reset', '?')}"
             sys.exit(f"{resp.status_code} rate limited (remaining={remaining}); {wait}.")
-        sys.exit("403 Forbidden: the token lacks access to this repo (needs 'repo' scope).")
+        sys.exit(f"403 Forbidden: {api_message(resp)} (the token may lack the 'repo' scope).")
+    if resp.status_code == 404:
+        sys.exit(f"404 Not Found: {resp.url} does not exist or the token cannot see it.")
     resp.raise_for_status()
+
+
+def api_message(resp):
+    """GitHub's own error text, if the body is JSON."""
+    try:
+        return resp.json().get("message", "")
+    except ValueError:
+        return ""
 
 
 def fetch_pulls(owner, token):
@@ -65,10 +82,15 @@ def fetch_pulls(owner, token):
     while url:
         try:
             resp = requests.get(url, headers=headers, params=params, timeout=TIMEOUT)
+            check_response(resp)
+            page = resp.json()
         except requests.Timeout:
             sys.exit(f"Request timed out after {TIMEOUT}s: {url}")
-        check_response(resp)
-        yield from resp.json()
+        except requests.RequestException as err:  # connection errors, 5xx, other HTTP errors
+            sys.exit(f"GitHub request failed: {err}")
+        except ValueError:
+            sys.exit(f"GitHub returned a response that is not JSON: {url}")
+        yield from page
         url = resp.links.get("next", {}).get("url")
         params = None  # the 'next' URL already carries the query string
 
@@ -105,7 +127,7 @@ def main():
     token = get_token()
     owner = get_owner()
     rows = [to_row(pr) for pr in fetch_pulls(owner, token)]
-    with open(OUT_FILE, "w", newline="") as f:
+    with open(OUT_FILE, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=COLUMNS)
         writer.writeheader()
         writer.writerows(rows)
