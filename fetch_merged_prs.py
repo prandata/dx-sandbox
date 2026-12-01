@@ -13,8 +13,8 @@ import csv
 from fetch_prs import API, REPO, api_get, fetch_pulls, get_owner, get_token, parse_time, safe_cell
 
 OUT_FILE = "merged_pull_requests.csv"
-# Public profile fields from GET /users/{login}. Email is left out on purpose.
-USER_FIELDS = ["login", "id", "name", "type", "company", "location",
+# Public profile fields from GET /users/{login}. Email is blank unless the user made it public.
+USER_FIELDS = ["login", "id", "name", "email", "type", "company", "location",
                "public_repos", "followers", "created_at", "html_url"]
 PR_FIELDS = ["number", "title", "additions", "deletions", "created_at", "merged_at",
              "time_to_merge_seconds", "time_to_merge"]
